@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PhoneSpeaker</title>
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0a;
+    --surface: #111;
+    --border: #222;
+    --accent: #c8ff00;
+    --accent-dim: rgba(200,255,0,0.12);
+    --text: #f0f0f0;
+    --muted: #666;
+    --red: #ff4444;
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+  }
+
+  .wordmark {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.3em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 3rem;
+    opacity: 0.8;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 2rem;
+    width: 100%;
+    max-width: 420px;
+  }
+
+  .card-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 1.5rem;
+  }
+
+  /* Mode picker */
+  .mode-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 2rem;
+  }
+
+  .tab {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--muted);
+    cursor: pointer;
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 500;
+    padding: 12px;
+    text-align: center;
+    transition: all 0.15s;
+  }
+
+  .tab:hover { border-color: #444; color: var(--text); }
+  .tab.active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .tab .tab-icon { font-size: 20px; display: block; margin-bottom: 4px; }
+  .tab .tab-label { font-size: 12px; }
+
+  /* Form */
+  .field { margin-bottom: 1rem; }
+  .field label {
+    display: block;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+  }
+
+  .field input {
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 16px;
+    letter-spacing: 0.15em;
+    padding: 12px 14px;
+    text-transform: uppercase;
+    transition: border-color 0.15s;
+    width: 100%;
+  }
+
+  .field input:focus { outline: none; border-color: var(--accent); }
+  .field input::placeholder { color: var(--muted); letter-spacing: 0.15em; }
+
+  /* Buttons */
+  .btn {
+    background: var(--accent);
+    border: none;
+    border-radius: 10px;
+    color: #000;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 14px 24px;
+    text-transform: uppercase;
+    transition: opacity 0.15s, transform 0.1s;
+    width: 100%;
+  }
+
+  .btn:hover { opacity: 0.9; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  .btn-ghost:hover { border-color: #444; color: var(--text); }
+
+  .btn-danger {
+    background: transparent;
+    border: 1px solid var(--red);
+    color: var(--red);
+    margin-top: 8px;
+  }
+
+  /* Status */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 1.5rem;
+    padding: 10px 14px;
+    background: #0a0a0a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .dot.live { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.5s infinite; }
+  .dot.connecting { background: #ffaa00; }
+  .dot.error { background: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* Room code display */
+  .room-display {
+    text-align: center;
+    padding: 1.5rem;
+    background: var(--accent-dim);
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    margin-bottom: 1.5rem;
+  }
+
+  .room-display .label {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    text-transform: uppercase;
+    font-family: var(--mono);
+    margin-bottom: 8px;
+  }
+
+  .room-code {
+    font-family: var(--mono);
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.3em;
+  }
+
+  .room-hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  /* Speakers list */
+  .speakers-list {
+    margin-bottom: 1.5rem;
+  }
+
+  .speaker-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .speaker-item .dot { background: var(--accent); }
+  .speaker-item span { color: var(--text); }
+
+  /* Volume */
+  .vol-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 1.5rem;
+  }
+
+  .vol-row label { font-size: 11px; color: var(--muted); font-family: var(--mono); width: 20px; }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    flex: 1;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+  }
+
+  .vol-val {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    width: 28px;
+    text-align: right;
+  }
+
+  /* VU meter */
+  .vu-meter {
+    display: flex;
+    gap: 3px;
+    align-items: flex-end;
+    height: 32px;
+    margin-bottom: 1.5rem;
+  }
+
+  .vu-bar {
+    flex: 1;
+    background: var(--border);
+    border-radius: 2px;
+    transition: height 0.05s, background 0.05s;
+    min-height: 4px;
+  }
+
+  /* Hidden sections */
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* Phone speaker animation */
+  .speaker-anim {
+    text-align: center;
+    margin-bottom: 1.5rem;
+  }
+
+  .speaker-rings {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 80px; height: 80px;
+  }
+
+  .ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid var(--accent);
+    opacity: 0;
+  }
+
+  .ring.active { animation: ring-out 1.5s infinite; }
+  .ring:nth-child(1) { width: 40px; height: 40px; animation-delay: 0s; }
+  .ring:nth-child(2) { width: 60px; height: 60px; animation-delay: 0.4s; }
+  .ring:nth-child(3) { width: 80px; height: 80px; animation-delay: 0.8s; }
+
+  @keyframes ring-out {
+    0% { opacity: 0.8; transform: scale(0.7); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+
+  .speaker-icon { font-size: 24px; position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+
+<div class="wordmark">📡 PhoneSpeaker</div>
+
+<div class="card">
+  <div class="card-title">Select mode</div>
+
+  <!-- Mode tabs -->
+  <div class="mode-tabs" id="mode-tabs">
+    <button class="tab active" onclick="setMode('host')" id="tab-host">
+      <span class="tab-icon">💻</span>
+      <span class="tab-label">Laptop (Host)</span>
+    </button>
+    <button class="tab" onclick="setMode('speaker')" id="tab-speaker">
+      <span class="tab-icon">📱</span>
+      <span class="tab-label">Phone (Speaker)</span>
+    </button>
+  </div>
+
+  <!-- HOST SETUP -->
+  <div class="section active" id="host-setup">
+    <div class="status-bar">
+      <div class="dot" id="host-dot"></div>
+      <span id="host-status-text">Not connected</span>
+    </div>
+    <button class="btn" id="host-start-btn" onclick="startHost()">Create room &amp; share audio</button>
+    <p style="font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6;">
+      Your browser will ask permission to capture your screen's audio. Select a tab or entire screen and enable audio sharing.
+    </p>
+  </div>
+
+  <!-- HOST LIVE -->
+  <div class="section" id="host-live">
+    <div class="room-display">
+      <div class="label">Room code — enter on phone</div>
+      <div class="room-code" id="room-code-display">----</div>
+      <div class="room-hint">Open this app on your phone and enter this code</div>
+    </div>
+
+    <div class="status-bar">
+      <div class="dot live" id="host-live-dot"></div>
+      <span id="host-live-status">Streaming · 0 speaker(s) connected</span>
+    </div>
+
+    <div class="card-title" style="margin-bottom:8px;">Audio level</div>
+    <div class="vu-meter" id="vu-meter">
+      <div class="vu-bar" id="vb1"></div>
+      <div class="vu-bar" id="vb2"></div>
+      <div class="vu-bar" id="vb3"></div>
+      <div class="vu-bar" id="vb4"></div>
+      <div class="vu-bar" id="vb5"></div>
+      <div class="vu-bar" id="vb6"></div>
+      <div class="vu-bar" id="vb7"></div>
+      <div class="vu-bar" id="vb8"></div>
+      <div class="vu-bar" id="vb9"></div>
+      <div class="vu-bar" id="vb10"></div>
+      <div class="vu-bar" id="vb11"></div>
+      <div class="vu-bar" id="vb12"></div>
+    </div>
+
+    <div class="speakers-list" id="speakers-list">
+      <div style="font-size:12px;color:var(--muted);font-family:var(--mono);">No phones connected yet…</div>
+    </div>
+
+    <button class="btn btn-danger" onclick="stopHost()">Stop streaming</button>
+  </div>
+
+  <!-- SPEAKER SETUP -->
+  <div class="section" id="speaker-setup">
+    <div class="status-bar">
+      <div class="dot" id="spk-dot"></div>
+      <span id="spk-status-text">Enter room code below</span>
+    </div>
+    <div class="field">
+      <label>Room code</label>
+      <input type="text" id="room-code-input" maxlength="4" placeholder="XXXX" oninput="this.value=this.value.toUpperCase()"/>
+    </div>
+    <button class="btn" onclick="joinRoom()">Connect as speaker</button>
+  </div>
+
+  <!-- SPEAKER LIVE -->
+  <div class="section" id="speaker-live">
+    <div class="speaker-anim">
+      <div class="speaker-rings" id="speaker-rings">
+        <div class="ring"></div>
+        <div class="ring"></div>
+        <div class="ring"></div>
+        <div class="speaker-icon">🔊</div>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div class="dot connecting" id="spk-live-dot"></div>
+      <span id="spk-live-status">Connecting…</span>
+    </div>
+
+    <div class="vol-row">
+      <label>🔈</label>
+      <input type="range" id="vol-slider" min="0" max="100" value="80" oninput="setVolume(this.value)">
+      <span class="vol-val" id="vol-val">80%</span>
+    </div>
+
+    <button class="btn btn-danger" onclick="leaveSpeaker()">Disconnect</button>
+  </div>
+</div>
+
+<script>
+const SERVER_URL = window.location.origin;
+const socket = io(SERVER_URL);
+
+let mode = 'host';
+let localStream = null;
+let peers = {};      // speakerId -> RTCPeerConnection (host side)
+let hostPeer = null; // RTCPeerConnection (speaker side)
+let audioCtx = null;
+let analyser = null;
+let speakerCount = 0;
+
+const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+// ---- UI helpers ----
+function setMode(m) {
+  mode = m;
+  document.getElementById('tab-host').classList.toggle('active', m === 'host');
+  document.getElementById('tab-speaker').classList.toggle('active', m === 'speaker');
+  show('host-setup', m === 'host');
+  show('speaker-setup', m === 'speaker');
+  show('host-live', false);
+  show('speaker-live', false);
+}
+
+function show(id, visible) {
+  const el = document.getElementById(id);
+  if (visible) { el.classList.add('active'); }
+  else { el.classList.remove('active'); }
+}
+
+function setDot(id, state) {
+  const d = document.getElementById(id);
+  d.className = 'dot' + (state ? ' ' + state : '');
+}
+
+// ---- HOST ----
+async function startHost() {
+  try {
+    document.getElementById('host-start-btn').disabled = true;
+    setDot('host-dot', 'connecting');
+    document.getElementById('host-status-text').textContent = 'Requesting audio…';
+
+    // Capture tab/system audio via getDisplayMedia
+    localStream = await navigator.mediaDevices.getDisplayMedia({
+      video: false,
+      audio: { echoCancellation: false, noiseSuppression: false, sampleRate: 44100 }
+    });
+
+    // If no audio track captured
+    if (localStream.getAudioTracks().length === 0) {
+      alert('No audio track captured. Make sure to tick "Share tab audio" or "Share system audio" in the dialog.');
+      stopHost();
+      return;
+    }
+
+    // Setup VU meter
+    audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(localStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    animateVU();
+
+    // Generate room code and tell server
+    const roomId = Math.random().toString(36).substring(2,6).toUpperCase();
+    socket.emit('create-room', roomId);
+
+  } catch (e) {
+    console.error(e);
+    alert('Could not capture audio: ' + e.message);
+    document.getElementById('host-start-btn').disabled = false;
+    setDot('host-dot', 'error');
+    document.getElementById('host-status-text').textContent = 'Failed';
+  }
+}
+
+socket.on('room-created', (roomId) => {
+  document.getElementById('room-code-display').textContent = roomId;
+  show('host-setup', false);
+  show('host-live', true);
+  setDot('host-live-dot', 'live');
+  document.getElementById('host-live-status').textContent = 'Streaming · 0 speaker(s) connected';
+});
+
+socket.on('speaker-joined', async (speakerId) => {
+  speakerCount++;
+  updateSpeakerCount();
+  addSpeakerItem(speakerId);
+
+  const pc = new RTCPeerConnection(ICE);
+  peers[speakerId] = pc;
+
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate) socket.emit('ice-candidate', { to: speakerId, candidate: e.candidate });
+  };
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  socket.emit('offer', { to: speakerId, offer });
+});
+
+socket.on('answer', async ({ from, answer }) => {
+  const pc = peers[from];
+  if (pc) await pc.setRemoteDescription(answer);
+});
+
+socket.on('ice-candidate', async ({ from, candidate }) => {
+  const pc = peers[from] || hostPeer;
+  if (pc) await pc.addIceCandidate(candidate);
+});
+
+socket.on('speaker-left', (speakerId) => {
+  speakerCount = Math.max(0, speakerCount - 1);
+  updateSpeakerCount();
+  removeSpeakerItem(speakerId);
+  if (peers[speakerId]) { peers[speakerId].close(); delete peers[speakerId]; }
+});
+
+function updateSpeakerCount() {
+  document.getElementById('host-live-status').textContent = `Streaming · ${speakerCount} speaker(s) connected`;
+}
+
+function addSpeakerItem(id) {
+  const list = document.getElementById('speakers-list');
+  const existing = list.querySelector('[data-id="placeholder"]');
+  if (existing) existing.remove();
+  const div = document.createElement('div');
+  div.className = 'speaker-item';
+  div.id = 'spk-' + id;
+  div.innerHTML = `<div class="dot"></div><span>📱 Phone connected</span><span style="margin-left:auto;font-size:10px;color:var(--muted)">${id.substring(0,6)}</span>`;
+  list.appendChild(div);
+}
+
+function removeSpeakerItem(id) {
+  const el = document.getElementById('spk-' + id);
+  if (el) el.remove();
+}
+
+function stopHost() {
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  Object.values(peers).forEach(pc => pc.close()); peers = {};
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  speakerCount = 0;
+  show('host-live', false);
+  show('host-setup', true);
+  setDot('host-dot', '');
+  document.getElementById('host-status-text').textContent = 'Not connected';
+  document.getElementById('host-start-btn').disabled = false;
+}
+
+// VU meter animation
+function animateVU() {
+  if (!analyser) return;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  const bars = 12;
+  const step = Math.floor(data.length / bars);
+  for (let i = 0; i < bars; i++) {
+    const val = data[i * step] / 255;
+    const bar = document.getElementById('vb' + (i + 1));
+    if (bar) {
+      const h = Math.max(4, val * 32);
+      const color = val > 0.7 ? '#ff4444' : val > 0.4 ? '#ffaa00' : '#c8ff00';
+      bar.style.height = h + 'px';
+      bar.style.background = color;
+    }
+  }
+  requestAnimationFrame(animateVU);
+}
+
+// ---- SPEAKER ----
+function joinRoom() {
+  const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+  if (code.length < 4) { alert('Enter a 4-character room code'); return; }
+  setDot('spk-dot', 'connecting');
+  document.getElementById('spk-status-text').textContent = 'Connecting…';
+  socket.emit('join-room', code);
+}
+
+socket.on('joined-room', () => {
+  show('speaker-setup', false);
+  show('speaker-live', true);
+  setDot('spk-live-dot', 'connecting');
+  document.getElementById('spk-live-status').textContent = 'Waiting for host to send audio…';
+});
+
+socket.on('error', (msg) => {
+  alert('Error: ' + msg);
+  setDot('spk-dot', 'error');
+  document.getElementById('spk-status-text').textContent = msg;
+});
+
+socket.on('offer', async ({ from, offer }) => {
+  hostPeer = new RTCPeerConnection(ICE);
+
+  hostPeer.onicecandidate = (e) => {
+    if (e.candidate) socket.emit('ice-candidate', { to: from, candidate: e.candidate });
+  };
+
+  hostPeer.ontrack = (e) => {
+    setDot('spk-live-dot', 'live');
+    document.getElementById('spk-live-status').textContent = 'Playing audio from laptop 🎵';
+    document.querySelectorAll('.ring').forEach(r => r.classList.add('active'));
+
+    const audio = new Audio();
+    audio.srcObject = e.streams[0];
+    audio.volume = document.getElementById('vol-slider').value / 100;
+    audio.play().catch(err => {
+      document.getElementById('spk-live-status').textContent = 'Tap screen to start playback';
+      document.body.addEventListener('click', () => audio.play(), { once: true });
+    });
+    window._audio = audio;
+  };
+
+  await hostPeer.setRemoteDescription(offer);
+  const answer = await hostPeer.createAnswer();
+  await hostPeer.setLocalDescription(answer);
+  socket.emit('answer', { to: from, answer });
+});
+
+socket.on('host-disconnected', () => {
+  setDot('spk-live-dot', 'error');
+  document.getElementById('spk-live-status').textContent = 'Host disconnected';
+  document.querySelectorAll('.ring').forEach(r => r.classList.remove('active'));
+});
+
+function setVolume(val) {
+  document.getElementById('vol-val').textContent = val + '%';
+  if (window._audio) window._audio.volume = val / 100;
+}
+
+function leaveSpeaker() {
+  if (hostPeer) { hostPeer.close(); hostPeer = null; }
+  if (window._audio) { window._audio.pause(); window._audio = null; }
+  show('speaker-live', false);
+  show('speaker-setup', true);
+  setDot('spk-dot', '');
+  document.getElementById('spk-status-text').textContent = 'Enter room code below';
+  document.getElementById('room-code-input').value = '';
+  document.querySelectorAll('.ring').forEach(r => r.classList.remove('active'));
+}
+
+// Handle tab close — stop stream
+window.addEventListener('beforeunload', stopHost);
+</script>
+</body>
+</html>

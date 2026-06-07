@@ -1,0 +1,30 @@
+{
+    "manifest_version": 3,
+    "name": "PhoneSpeaker YouTube Controller",
+    "version": "1.0.0",
+    "description": "Send YouTube playback info to PhoneSpeaker and receive playback commands",
+    "permissions": [
+        "scripting",
+        "storage"
+    ],
+    "host_permissions": [
+        "*://*.youtube.com/*",
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*"
+    ],
+    "content_scripts": [
+        {
+            "matches": [
+                "*://*.youtube.com/*"
+            ],
+            "js": [
+                "content.js"
+            ],
+            "run_at": "document_start"
+        }
+    ],
+    "action": {
+        "default_popup": "popup.html",
+        "default_title": "PhoneSpeaker YouTube"
+    }
+}
